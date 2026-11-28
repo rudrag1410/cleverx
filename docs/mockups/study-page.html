@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup — study page</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.4 system-ui, sans-serif; color: #1c1c1e; background: #f6f6f7; }
+.wrap { max-width: 1200px; margin: 0 auto; padding: 16px; }
+.note { background: #fffbe6; border: 1px solid #f0e2a0; border-radius: 8px; padding: 10px 14px; margin: 0 0 20px; }
+.note code { background: #fff3c4; padding: 0 4px; border-radius: 4px; }
+.frame-title { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #6b6b70; margin: 28px 0 8px; }
+header.app-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+h1 { font-size: 22px; margin: 0 0 12px; }
+h2 { font-size: 18px; margin: 0; }
+.who, .muted { color: #6b6b70; }
+.error { color: #b3261e; }
+main { display: grid; grid-template-columns: 340px 1fr; gap: 16px; align-items: start; }
+.list { display: flex; flex-direction: column; gap: 6px; }
+.search { font: inherit; padding: 8px 10px; border: 1px solid #c9c9cf; border-radius: 8px; width: 100%; }
+.row { text-align: left; background: #fff; border: 1px solid #dedee2; border-radius: 8px; padding: 10px; display: grid; grid-template-columns: 1fr auto; gap: 4px; font: inherit; }
+.row.selected { border-color: #4f46e5; box-shadow: 0 0 0 1px #4f46e5; }
+.row .title { font-weight: 600; }
+.row .numbers { grid-column: 1 / -1; color: #6b6b70; font-size: 12px; }
+.badge { font-size: 11px; padding: 1px 8px; border-radius: 999px; background: #ececf0; text-transform: capitalize; }
+.badge.live { background: #dcfce7; color: #166534; }
+.pager { display: flex; align-items: center; justify-content: space-between; color: #6b6b70; font-size: 12px; padding: 4px 2px; }
+.detail { background: #fff; border: 1px solid #dedee2; border-radius: 8px; padding: 16px; min-height: 200px; }
+.detail-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.updated { margin-left: auto; color: #6b6b70; font-size: 12px; }
+.quota { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+.bar { flex: 0 0 260px; height: 10px; border-radius: 999px; background: #ececf0; overflow: hidden; }
+.bar > span { display: block; height: 100%; background: #4f46e5; }
+.bar.over > span { background: #b3261e; }
+.quota strong { font-size: 15px; }
+.over-text { color: #b3261e; font-weight: 600; }
+.counts { display: flex; gap: 18px; color: #6b6b70; font-size: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+.counts b { color: #1c1c1e; font-size: 14px; display: block; }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid #dedee2; margin-bottom: 8px; flex-wrap: wrap; }
+.tab { font: inherit; background: none; border: 0; border-bottom: 2px solid transparent; padding: 6px 10px; color: #6b6b70; }
+.tab[aria-selected="true"] { color: #1c1c1e; border-bottom-color: #4f46e5; font-weight: 600; }
+.tab .n { color: #6b6b70; font-weight: 400; margin-left: 4px; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #ececf0; white-space: nowrap; vertical-align: top; }
+th { font-size: 12px; color: #6b6b70; font-weight: 600; }
+.status-rejected { color: #b3261e; }
+.reason { display: block; color: #6b6b70; font-size: 12px; white-space: normal; max-width: 360px; }
+button.small { font: inherit; padding: 3px 10px; border: 1px solid #c9c9cf; border-radius: 6px; background: #fff; }
+button.primary { font: inherit; padding: 6px 14px; border: 1px solid #b3261e; border-radius: 6px; background: #b3261e; color: #fff; }
+button.primary[disabled] { opacity: .5; }
+button.plain { font: inherit; padding: 6px 14px; border: 1px solid #c9c9cf; border-radius: 6px; background: #fff; }
+.dialog-stage { background: rgba(28,28,30,.45); border-radius: 8px; padding: 40px 16px; display: flex; justify-content: center; }
+.dialog { background: #fff; border-radius: 10px; padding: 18px; width: 440px; box-shadow: 0 10px 30px rgba(0,0,0,.25); }
+.dialog h3 { margin: 0 0 6px; font-size: 16px; }
+.dialog p { margin: 0 0 12px; color: #6b6b70; }
+.dialog label { display: block; font-weight: 600; margin-bottom: 4px; }
+.dialog textarea { width: 100%; min-height: 84px; font: inherit; padding: 8px; border: 1px solid #c9c9cf; border-radius: 6px; resize: vertical; }
+.dialog .meta { display: flex; justify-content: space-between; font-size: 12px; color: #6b6b70; margin: 4px 0 12px; }
+.dialog .actions { display: flex; justify-content: flex-end; gap: 8px; }
+.alert { background: #fdecea; color: #8c1d18; border: 1px solid #f5c6c2; border-radius: 6px; padding: 8px 10px; margin-bottom: 12px; }
+.state { padding: 28px 8px; text-align: center; color: #6b6b70; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 800px) { main, .two { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<p class="note">
+    <strong>Mockup for part 5 of TASK.md.</strong> A picture of the page, not code to copy: build it in
+    <code>web/</code> with React. Match the content, the states and the labels. Pixel-perfect spacing and colours do
+    not matter. The numbers are from "Checkout redesign — round 2" in the sample data, after two rejections.
+</p>
+
+<div class="frame-title">1. Study page — a study that is over its quota</div>
+<header class="app-head">
+    <h1>Studies</h1>
+    <span class="who">Dana Whitfield · Northwind Labs · balance $25,050.40</span>
+</header>
+<main>
+    <aside class="list">
+        <input class="search" aria-label="Search studies" placeholder="Search studies" value="">
+        <div class="row"><span class="title">Homepage hero test</span><span class="badge live">live</span><span class="numbers">12 of 40 completes · $67.20 spent</span></div>
+        <div class="row"><span class="title">Billing settings concept test #56</span><span class="badge live">live</span><span class="numbers">38 of 52 completes · $638.40 spent</span></div>
+        <div class="row selected"><span class="title">Checkout redesign — round 2</span><span class="badge">closed</span><span class="numbers">51 of 50 completes · $856.80 spent</span></div>
+        <div class="row"><span class="title">Search filters survey #7</span><span class="badge live">live</span><span class="numbers">20 of 45 completes · $112.00 spent</span></div>
+        <div class="pager"><button class="small">Previous</button><span>Page 1 of 8 · 200 studies</span><button class="small">Next</button></div>
+    </aside>
+
+    <section class="detail">
+        <div class="detail-head">
+            <h2>Checkout redesign — round 2</h2>
+            <span class="badge">closed</span>
+            <span class="updated">Updated 12 seconds ago</span>
+        </div>
+        <div class="quota">
+            <div class="bar over" role="progressbar" aria-valuemin="0" aria-valuemax="50" aria-valuenow="51"><span style="width:100%"></span></div>
+            <strong>51 of 50 completes</strong>
+            <span class="over-text">1 over quota</span>
+        </div>
+        <div class="counts">
+            <span><b>161</b>invited in total</span>
+            <span><b>80</b>invited, not started</span>
+            <span><b>26</b>started</span>
+            <span><b>51</b>completed</span>
+            <span><b>2</b>rejected</span>
+            <span><b>2</b>screened out</span>
+        </div>
+        <div class="tabs" role="tablist">
+            <button class="tab" role="tab" aria-selected="true">All<span class="n">161</span></button>
+            <button class="tab" role="tab" aria-selected="false">Completed<span class="n">51</span></button>
+            <button class="tab" role="tab" aria-selected="false">Started<span class="n">26</span></button>
+            <button class="tab" role="tab" aria-selected="false">Invited<span class="n">80</span></button>
+            <button class="tab" role="tab" aria-selected="false">Rejected<span class="n">2</span></button>
+            <button class="tab" role="tab" aria-selected="false">Screened out<span class="n">2</span></button>
+        </div>
+        <table>
+            <thead><tr><th>Participant</th><th>Country</th><th>Status</th><th>Completed</th><th>Payout</th><th></th></tr></thead>
+            <tbody>
+                <tr><td>Mateo Tanaka</td><td>GB</td><td>completed</td><td>23 Nov 2026, 09:45</td><td>$15.00</td><td><button class="small">Reject</button></td></tr>
+                <tr><td>Ravi Haddad</td><td>US</td><td class="status-rejected">rejected<span class="reason">Gave the same answer to every question · rejected 28 Nov 2026, 14:02</span></td><td>23 Nov 2026, 05:25</td><td>—</td><td></td></tr>
+                <tr><td>Ines Khan</td><td>IN</td><td>started</td><td>—</td><td>—</td><td></td></tr>
+                <tr><td>Amara Costa</td><td>CA</td><td>invited</td><td>—</td><td>—</td><td></td></tr>
+                <tr><td>Diego Sato</td><td>AU</td><td>completed</td><td>23 Nov 2026, 04:38</td><td>$15.00</td><td><button class="small">Reject</button></td></tr>
+            </tbody>
+        </table>
+    </section>
+</main>
+
+<div class="two">
+    <div>
+        <div class="frame-title">2. Reject dialog — open, reason typed</div>
+        <div class="dialog-stage">
+            <div class="dialog" role="dialog" aria-label="Reject response">
+                <h3>Reject response</h3>
+                <p>Mateo Tanaka's payout of $15.00 is taken back, your charge is refunded and the slot is freed.</p>
+                <label for="m-reason">Reason</label>
+                <textarea id="m-reason">Gave the same answer to every question</textarea>
+                <div class="meta"><span>The participant does not see this.</span><span>38 / 500</span></div>
+                <div class="actions"><button class="plain">Cancel</button><button class="primary">Reject response</button></div>
+            </div>
+        </div>
+    </div>
+    <div>
+        <div class="frame-title">3. Reject dialog — the server said no</div>
+        <div class="dialog-stage">
+            <div class="dialog" role="dialog" aria-label="Reject response">
+                <h3>Reject response</h3>
+                <div class="alert" role="alert">Could not reject this response. Nothing was changed. Please try again.</div>
+                <label for="m-reason2">Reason</label>
+                <textarea id="m-reason2">Gave the same answer to every question</textarea>
+                <div class="meta"><span>The participant does not see this.</span><span>38 / 500</span></div>
+                <div class="actions"><button class="plain">Cancel</button><button class="primary">Reject response</button></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="two">
+    <div>
+        <div class="frame-title">4. A tab with nothing in it</div>
+        <section class="detail">
+            <div class="tabs" role="tablist">
+                <button class="tab" role="tab" aria-selected="false">All<span class="n">40</span></button>
+                <button class="tab" role="tab" aria-selected="false">Completed<span class="n">12</span></button>
+                <button class="tab" role="tab" aria-selected="true">Rejected<span class="n">0</span></button>
+            </div>
+            <div class="state">No rejected responses.</div>
+        </section>
+    </div>
+    <div>
+        <div class="frame-title">5. The study could not be loaded</div>
+        <section class="detail">
+            <div class="state">
+                <div class="alert" role="alert" style="display:inline-block">Could not load this study.</div>
+                <div><button class="plain">Try again</button></div>
+            </div>
+        </section>
+    </div>
+</div>
+
+<div class="frame-title">6. While the first answer is on its way</div>
+<section class="detail"><div class="state">Loading responses…</div></section>
+
+</div>
+</body>
+</html>

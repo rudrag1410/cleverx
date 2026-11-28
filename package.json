@@ -1,0 +1,37 @@
+{
+  "name": "panel-service",
+  "version": "3.41.7",
+  "private": true,
+  "description": "Study recruitment, completions and participant payouts",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.js",
+    "dev:large": "node scripts/dev.js --large",
+    "start": "node src/server.js",
+    "test": "jest --runInBand",
+    "replay": "node scripts/replay-completions.js",
+    "web": "npm --prefix web run dev"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "mongoose": "^8.9.5"
+  },
+  "devDependencies": {
+    "jest": "^29.7.0",
+    "mongodb-memory-server": "^10.1.4",
+    "supertest": "^7.0.0"
+  },
+  "jest": {
+    "testEnvironment": "node",
+    "testTimeout": 60000,
+    "setupFiles": [
+      "<rootDir>/tests/setupEnv.js"
+    ],
+    "testPathIgnorePatterns": [
+      "/node_modules/",
+      "/web/"
+    ]
+  }
+}
