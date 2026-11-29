@@ -13,6 +13,8 @@ var n = 0;
 async function start() {
     mem = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
     await db.connect(mem.getUri("test"));
+    // autoIndex is off, so build the indexes the schemas declare, as production must.
+    await Promise.all(Object.keys(models).map(function (name) { return models[name].createIndexes(); }));
     return createApp();
 }
 

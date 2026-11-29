@@ -377,12 +377,16 @@ module.exports = function (app) {
                     skipped++;
                     continue;
                 }
-                var existing = await Response.findOne({ study: study._id, participant: person._id });
-                if (existing) {
+                // One atomic upsert, so two concurrent invites cannot both create a response.
+                var created = await Response.updateOne(
+                    { study: study._id, participant: person._id },
+                    { $setOnInsert: { status: "invited", invitedAt: new Date() } },
+                    { upsert: true }
+                );
+                if (!created.upsertedCount) {
                     alreadyInvited++;
                     continue;
                 }
-                await Response.create({ study: study._id, participant: person._id, status: "invited", invitedAt: new Date() });
                 await mailer.send("invite", person, { studyId: String(study._id), title: study.title, surveyUrl: study.surveyUrl });
                 invited++;
             }
@@ -398,9 +402,7 @@ module.exports = function (app) {
         "/api/studies/:id/responses",
         auth.researcher,
         handler(async function (req) {
-            if (!isId(req.params.id)) throw fail("notfound", 404);
-            var study = await Study.findById(req.params.id);
-            if (!study) throw fail("notfound", 404);
+            var study = await loadOwnStudy(req);
 
             var filter = { study: study._id };
             if (req.query.status !== undefined) {
@@ -446,9 +448,7 @@ module.exports = function (app) {
         "/api/studies/:id/export.csv",
         auth.researcher,
         handler(async function (req, res) {
-            if (!isId(req.params.id)) throw fail("notfound", 404);
-            var study = await Study.findById(req.params.id);
-            if (!study) throw fail("notfound", 404);
+            var study = await loadOwnStudy(req);
 
             var responses = await Response.find({ study: study._id }).sort({ createdAt: 1 }).populate("participant");
             var lines = ["name,email,country,status,invited_at,completed_at,payout"];
@@ -490,11 +490,7 @@ module.exports = function (app) {
             if (!isId(b.studyId) || !isId(b.participantId)) throw fail("invalidinput");
             var response = await Response.findOne({ study: b.studyId, participant: b.participantId });
             if (!response) return { accepted: false, reason: "notinvited" };
-            if (response.status === "invited") {
-                response.status = "started";
-                response.startedAt = new Date();
-                await response.save();
-            }
+            await Response.updateOne({ _id: response._id, status: "invited" }, { $set: { status: "started", startedAt: new Date() } });
             return { accepted: true, responseId: String(response._id) };
         })
     );
@@ -523,14 +519,15 @@ module.exports = function (app) {
             var participant = await Participant.findById(response.participant);
             var verdict = await fraud.check(participant);
             if (!verdict.ok) {
-                response.status = "screened_out";
-                await response.save();
+                await Response.updateOne({ _id: response._id, status: { $in: ["invited", "started"] } }, { $set: { status: "screened_out" } });
                 logger.warn("screened out response " + response._id + " reason=" + verdict.reason);
                 return { accepted: false, reason: "screenedout" };
             }
 
             if (study.completedCount >= study.quota) return { accepted: false, reason: "quotafull" };
 
+            // The checks above are a fast path only; completeResponse re-checks
+            // all of them atomically.
             return processes.completeResponse(study, response, eventId);
         })
     );

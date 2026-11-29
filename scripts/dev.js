@@ -60,6 +60,16 @@ async function main() {
         }
     }
 
+    // autoIndex is off (OPS-212), so build the indexes the schemas declare, as
+    // a deploy step must in production. The sample data has duplicate
+    // responses, so the unique one fails here until they are cleaned up.
+    var names = Object.keys(models);
+    for (var i = 0; i < names.length; i++) {
+        await models[names[i]].createIndexes().catch(function (e) {
+            console.warn("Index not built: " + e.message.split("\n")[0]);
+        });
+    }
+
     var port = parseInt(process.env.PORT || "4000", 10);
     var app = express();
     if (process.argv.indexOf("--no-latency") === -1) app.use(productionLatency);
