@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api.js";
 import { usePoll, useLatest, REFRESH_MS } from "./usePoll.js";
 import RejectDialog from "./RejectDialog.jsx";
@@ -11,8 +11,9 @@ const FILTERS = [
     { key: "rejected", label: "Rejected" },
     { key: "screened_out", label: "Screened out" }
 ];
-const ROW_HEIGHT = 34;
-const VIEWPORT_HEIGHT = 560;
+// Every row has exactly this height (see .responses in styles.css): the
+// virtualized table works out which rows are in view from it.
+const ROW_HEIGHT = 44;
 const OVERSCAN = 8;
 
 function when(value) {
@@ -25,7 +26,10 @@ function money(cents) {
 
 function ago(at, now) {
     const s = Math.max(0, Math.round((now - at) / 1000));
-    return s < 5 ? "just now" : s + " seconds ago";
+    if (s < 5) return "just now";
+    if (s < 60) return s + " seconds ago";
+    const m = Math.round(s / 60);
+    return m === 1 ? "1 minute ago" : m + " minutes ago";
 }
 
 // One study: quota, counts, filter tabs and the responses. It is mounted once
@@ -41,6 +45,19 @@ export default function StudyPage({ studyId, status, onStatus, onChanged }) {
     const latest = useLatest();
     const returnFocus = useRef(null);
     const heading = useRef(null);
+    const tabsRef = useRef(null);
+
+    // The table fills the space left on the page; measure it so the
+    // virtualized rows match what is really visible.
+    const [viewportHeight, setViewportHeight] = useState(600);
+    const resize = useRef(null);
+    const viewportRef = useCallback((el) => {
+        if (resize.current) resize.current.disconnect();
+        resize.current = null;
+        if (!el) return;
+        resize.current = new ResizeObserver(() => setViewportHeight(el.clientHeight));
+        resize.current.observe(el);
+    }, []);
 
     function load() {
         latest(api.responses(studyId, status))
@@ -121,10 +138,29 @@ export default function StudyPage({ studyId, status, onStatus, onChanged }) {
     const rejectingStatus = !rejecting ? null : live ? live.status : result.at > rejecting.openedAt ? "changed" : "completed";
 
     const first = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN);
-    const last = Math.min(rows.length, Math.ceil((scrollTop + VIEWPORT_HEIGHT) / ROW_HEIGHT) + OVERSCAN);
+    const last = Math.min(rows.length, Math.ceil((scrollTop + viewportHeight) / ROW_HEIGHT) + OVERSCAN);
+
+    function selectTab(f) {
+        setScrollTop(0);
+        onStatus(f.key);
+    }
+
+    // Arrow keys, Home and End move between the tabs (the WAI-ARIA tabs pattern).
+    function onTabKey(e) {
+        const moves = { ArrowRight: 1, ArrowLeft: -1 };
+        const at = FILTERS.findIndex((f) => f.key === status);
+        let next = null;
+        if (moves[e.key]) next = (at + moves[e.key] + FILTERS.length) % FILTERS.length;
+        if (e.key === "Home") next = 0;
+        if (e.key === "End") next = FILTERS.length - 1;
+        if (next === null) return;
+        e.preventDefault();
+        selectTab(FILTERS[next]);
+        tabsRef.current.querySelectorAll("[role=tab]")[next].focus();
+    }
 
     return (
-        <div>
+        <div className="study">
             <div className="detail-head">
                 <h2 ref={heading} tabIndex={-1}>
                     {study.title}
@@ -151,17 +187,15 @@ export default function StudyPage({ studyId, status, onStatus, onChanged }) {
                 <span><b>{counts.rejected}</b>rejected</span>
                 <span><b>{counts.screened_out}</b>screened out</span>
             </div>
-            <div className="tabs" role="tablist" aria-label="Filter responses by status">
+            <div className="tabs" role="tablist" aria-label="Filter responses by status" ref={tabsRef} onKeyDown={onTabKey}>
                 {FILTERS.map((f) => (
                     <button
                         key={f.label}
                         className="tab"
                         role="tab"
                         aria-selected={status === f.key}
-                        onClick={() => {
-                            setScrollTop(0);
-                            onStatus(f.key);
-                        }}
+                        tabIndex={status === f.key ? 0 : -1}
+                        onClick={() => selectTab(f)}
                     >
                         {f.label}
                         <span className="n">{f.key ? counts[f.key] : total}</span>
@@ -174,8 +208,18 @@ export default function StudyPage({ studyId, status, onStatus, onChanged }) {
             ) : rows.length === 0 ? (
                 <p className="state">{status ? "No " + FILTERS.find((f) => f.key === status).label.toLowerCase() + " responses." : "No responses yet."}</p>
             ) : (
-                <div role="tabpanel" className="viewport" style={{ maxHeight: VIEWPORT_HEIGHT }} onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)} key={status || "all"}>
-                    <table>
+                <div role="tabpanel" className="viewport" ref={viewportRef} tabIndex={0} aria-label="Responses" onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)} key={status || "all"}>
+                    <table className="responses">
+                        {/* Fixed widths: rows come and go while scrolling, so the
+                            columns must not depend on which rows are drawn. */}
+                        <colgroup>
+                            <col style={{ width: "22%" }} />
+                            <col style={{ width: "9%" }} />
+                            <col style={{ width: "26%" }} />
+                            <col style={{ width: "21%" }} />
+                            <col style={{ width: "10%" }} />
+                            <col style={{ width: "12%" }} />
+                        </colgroup>
                         <thead>
                             <tr>
                                 <th>Participant</th>
@@ -191,13 +235,13 @@ export default function StudyPage({ studyId, status, onStatus, onChanged }) {
                         <tbody>
                             {first > 0 && <tr aria-hidden="true" style={{ height: first * ROW_HEIGHT }} />}
                             {rows.slice(first, last).map((r) => (
-                                <tr key={r._id} style={{ height: ROW_HEIGHT }}>
-                                    <td>{r.participant.name}</td>
+                                <tr key={r._id}>
+                                    <td title={r.participant.name}>{r.participant.name}</td>
                                     <td>{r.participant.country}</td>
                                     {r.status === "rejected" ? (
                                         <td className="status-rejected">
                                             rejected
-                                            <span className="reason">
+                                            <span className="reason" title={r.rejectionReason + " · rejected " + when(r.rejectedAt)}>
                                                 {r.rejectionReason} · rejected {when(r.rejectedAt)}
                                             </span>
                                         </td>
