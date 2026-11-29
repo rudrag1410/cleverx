@@ -147,7 +147,12 @@ async function rejectInSession(studyId, responseId, reason, session) {
         return current && current.status === "rejected" ? current : null;
     }
 
-    var study = await Study.findOneAndUpdate({ _id: studyId }, { $inc: { completedCount: -1 } }, { new: true, session: session });
+    // Recount instead of $inc -1: on studies the old double-completion bug left
+    // with a wrong completedCount, decrementing would reopen a study that is
+    // still over its quota. Every completion and rejection writes this study
+    // document in a transaction, so they conflict and the count stays exact.
+    var completed = await Response.countDocuments({ study: studyId, status: "completed" }).session(session);
+    var study = await Study.findOneAndUpdate({ _id: studyId }, { $set: { completedCount: completed } }, { new: true, session: session });
     if (study.status === "closed" && study.closedBy === "quota" && study.completedCount < study.quota) {
         study = await Study.findOneAndUpdate(
             { _id: studyId },

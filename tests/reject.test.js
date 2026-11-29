@@ -71,6 +71,22 @@ describe("reject a completed response", function () {
         expect((await h.complete(app, s.study, next)).body.data).toMatchObject({ accepted: true, studyStatus: "closed" });
     });
 
+    test("a study still over quota after the rejection stays closed and gets the right count", async function () {
+        // As the old double-completion bug left some studies: 3 completed
+        // responses on a quota of 2, but completedCount says 2.
+        var s = await setup({ quota: 1 });
+        await h.models.Study.updateOne({ _id: s.study._id }, { quota: 2 });
+        for (var i = 0; i < 2; i++) {
+            var extra = await h.makeParticipant();
+            await h.models.Response.create({ study: s.study._id, participant: extra._id, status: "completed", payoutCents: 1000, chargeCents: 1120 });
+        }
+        await h.models.Study.updateOne({ _id: s.study._id }, { completedCount: 2, status: "closed", closedBy: "quota" });
+
+        await h.as(app, s.owner).post(s.url, { reason: "Speeder" });
+        var after = await h.models.Study.findById(s.study._id);
+        expect(after).toMatchObject({ status: "closed", closedBy: "quota", completedCount: 2 });
+    });
+
     test("a study the researcher closed by hand stays closed", async function () {
         var s = await setup();
         await h.as(app, s.owner).post("/api/studies/" + s.study._id + "/close");
