@@ -26,4 +26,7 @@ var StudySchema = new mongoose.Schema(
     { timestamps: true }
 );
 
+// The dashboard list: a researcher's studies, newest first.
+StudySchema.index({ owner: 1, createdAt: -1 });
+
 module.exports = mongoose.model("Study", StudySchema);

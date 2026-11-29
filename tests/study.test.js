@@ -118,3 +118,29 @@ describe("studies", function () {
         expect(csv.text.split("\n")[1]).toMatch(/^Asha Rao,.*,completed,.*,5\.00$/);
     });
 });
+
+describe("studies list at size", function () {
+    test("search and pages are opt-in; the default answer is still every study", async function () {
+        var me = await h.makeResearcher();
+        for (var i = 0; i < 7; i++) {
+            await h.makeLiveStudy(me, { title: (i % 2 ? "Card sort " : "Tree test ") + i, createdAt: new Date(2026, 0, i + 1) });
+        }
+        var all = (await h.as(app, me).get("/api/studies")).body.data;
+        expect(Array.isArray(all)).toBe(true);
+        expect(all).toHaveLength(7);
+        expect(all[0].title).toBe("Tree test 6");
+
+        var first = (await h.as(app, me).get("/api/studies?page=1&pageSize=3")).body.data;
+        expect(first).toMatchObject({ total: 7, page: 1, pageSize: 3 });
+        expect(first.studies.map(function (s) { return s.title; })).toEqual(["Tree test 6", "Card sort 5", "Tree test 4"]);
+        var last = (await h.as(app, me).get("/api/studies?page=3&pageSize=3")).body.data;
+        expect(last.studies.map(function (s) { return s.title; })).toEqual(["Tree test 0"]);
+
+        var found = (await h.as(app, me).get("/api/studies?q=CARD")).body.data;
+        expect(found.total).toBe(3);
+        expect((await h.as(app, me).get("/api/studies?q=" + encodeURIComponent("(.*"))).body.data.total).toBe(0);
+
+        expect((await h.as(app, me).get("/api/studies?page=0")).body.error).toBe("invalidpage");
+        expect((await h.as(app, me).get("/api/studies?pageSize=1000")).body.error).toBe("invalidpagesize");
+    });
+});

@@ -138,46 +138,90 @@ function validateStudyFields(body, existing) {
     return out;
 }
 
+// The numbers on each line of the dashboard list, for many studies at once:
+// one aggregation over their responses and one lookup of the countries of the
+// people who completed, instead of two queries per study.
+async function listRows(studies) {
+    var ids = studies.map(function (s) { return s._id; });
+    var stats = await Response.aggregate([
+        { $match: { study: { $in: ids } } },
+        {
+            $group: {
+                _id: "$study",
+                invited: { $sum: 1 },
+                completes: { $sum: { $cond: [{ $eq: ["$status", "completed"] }, 1, 0] } },
+                spendCents: { $sum: { $cond: [{ $eq: ["$status", "completed"] }, "$chargeCents", 0] } },
+                completers: { $push: { $cond: [{ $eq: ["$status", "completed"] }, "$participant", "$$REMOVE"] } }
+            }
+        }
+    ]);
+    var byStudy = {};
+    var people = {};
+    stats.forEach(function (st) {
+        byStudy[String(st._id)] = st;
+        st.completers.forEach(function (p) { people[String(p)] = true; });
+    });
+    var countryOf = {};
+    (await Participant.find({ _id: { $in: Object.keys(people) } }).select("country").lean()).forEach(function (p) {
+        countryOf[String(p._id)] = p.country;
+    });
+
+    return studies.map(function (s) {
+        var st = byStudy[String(s._id)] || { invited: 0, completes: 0, spendCents: 0, completers: [] };
+        var countries = {};
+        st.completers.forEach(function (p) {
+            var c = countryOf[String(p)] || "??";
+            countries[c] = (countries[c] || 0) + 1;
+        });
+        return {
+            _id: String(s._id),
+            title: s.title,
+            status: s.status,
+            closedBy: s.closedBy,
+            quota: s.quota,
+            incentiveCents: s.incentiveCents,
+            invited: st.invited,
+            completes: st.completes,
+            spendCents: st.spendCents,
+            countries: countries,
+            createdAt: s.createdAt
+        };
+    });
+}
+
 module.exports = function (app) {
     // -----------------------------------------------------------------------
     // list + CRUD
     // -----------------------------------------------------------------------
 
     // Dashboard list. One row per study with the numbers the dashboard shows.
+    //
+    // Default: every study of the researcher, as an array (unchanged shape).
+    // Opt-in: ?q=<title search>&page=<1..>&pageSize=<1..100> answers
+    // { studies, total, page, pageSize } with only that page.
     app.get(
         "/api/studies",
         auth.researcher,
         handler(async function (req) {
-            var studies = await Study.find({ owner: req.researcher._id }).sort({ createdAt: -1 });
-            var rows = [];
-            for (var i = 0; i < studies.length; i++) {
-                var s = studies[i];
-                var completes = await Response.countDocuments({ study: s._id, status: "completed" });
-                var responses = await Response.find({ study: s._id }).populate("participant");
-                var spendCents = 0;
-                var countries = {};
-                for (var j = 0; j < responses.length; j++) {
-                    var r = responses[j];
-                    if (r.status !== "completed") continue;
-                    spendCents += r.chargeCents || 0;
-                    var c = (r.participant && r.participant.country) || "??";
-                    countries[c] = (countries[c] || 0) + 1;
-                }
-                rows.push({
-                    _id: String(s._id),
-                    title: s.title,
-                    status: s.status,
-                    closedBy: s.closedBy,
-                    quota: s.quota,
-                    incentiveCents: s.incentiveCents,
-                    invited: responses.length,
-                    completes: completes,
-                    spendCents: spendCents,
-                    countries: countries,
-                    createdAt: s.createdAt
-                });
+            var filter = { owner: req.researcher._id };
+            var paged = req.query.q !== undefined || req.query.page !== undefined || req.query.pageSize !== undefined;
+            var page = 1;
+            var pageSize = 0;
+            if (paged) {
+                var q = cleanString(req.query.q, 200);
+                if (q) filter.title = { $regex: q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" };
+                page = req.query.page === undefined ? 1 : toInt(req.query.page);
+                pageSize = req.query.pageSize === undefined ? 25 : toInt(req.query.pageSize);
+                if (!(page >= 1)) throw fail("invalidpage");
+                if (!(pageSize >= 1 && pageSize <= 100)) throw fail("invalidpagesize");
             }
-            return rows;
+
+            var query = Study.find(filter).sort({ createdAt: -1, _id: -1 });
+            if (paged) query = query.skip((page - 1) * pageSize).limit(pageSize);
+            var studies = await query.lean();
+            var rows = await listRows(studies);
+            if (!paged) return rows;
+            return { studies: rows, total: await Study.countDocuments(filter), page: page, pageSize: pageSize };
         })
     );
 
