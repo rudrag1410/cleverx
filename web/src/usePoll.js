@@ -3,23 +3,31 @@ import { useEffect, useRef } from "react";
 // Numbers on screen are never more than ~15 s old (12 s + a slow answer).
 export const REFRESH_MS = 12000;
 
-// Calls load() now and every `ms` while the tab is visible, and right away
-// when it becomes visible again. A tab nobody looks at asks nothing.
-export function usePoll(load, ms, deps) {
+// Calls load() after `firstDelay` ms (default: now), then every `ms` while the
+// tab is visible, and right away when it becomes visible again. A tab nobody
+// looks at asks nothing. Pass a firstDelay when cached data is still fresh,
+// so the next request comes when that data is `ms` old, not straight away.
+export function usePoll(load, ms, deps, firstDelay = 0) {
     useEffect(() => {
+        let first = null;
         let timer = null;
-        function schedule() {
+        function schedule(delay) {
+            clearTimeout(first);
             clearInterval(timer);
-            timer = document.hidden ? null : setInterval(load, ms);
+            first = timer = null;
+            if (document.hidden) return;
+            first = setTimeout(() => {
+                load();
+                timer = setInterval(load, ms);
+            }, delay);
         }
         function onVisibility() {
-            if (!document.hidden) load();
-            schedule();
+            schedule(0);
         }
-        load();
-        schedule();
+        schedule(firstDelay);
         document.addEventListener("visibilitychange", onVisibility);
         return () => {
+            clearTimeout(first);
             clearInterval(timer);
             document.removeEventListener("visibilitychange", onVisibility);
         };
@@ -27,22 +35,30 @@ export function usePoll(load, ms, deps) {
     }, deps);
 }
 
-// Wraps a request so that only the answer to the latest call is used: an
-// answer that arrives after a newer request started (another study, another
-// filter, a refresh after a change) is dropped.
+// Wraps a request so that only the answer to the latest call for the same
+// `key` is used: an answer that arrives after a newer request for that key
+// started (a refresh after a change) is dropped. Answers for other keys are
+// kept. latest.dropAll() drops every answer still on its way.
 export function useLatest() {
-    const seq = useRef(0);
+    const state = useRef({ gen: 0, seq: {} });
     useEffect(() => () => {
-        seq.current++; // unmounted: drop everything still on its way
+        state.current.gen++; // unmounted: drop everything still on its way
     }, []);
-    return function latest(promise) {
-        const mine = ++seq.current;
+    function latest(promise, key = "") {
+        const s = state.current;
+        const gen = s.gen;
+        const mine = (s.seq[key] = (s.seq[key] || 0) + 1);
+        const current = () => s.gen === gen && s.seq[key] === mine;
         return promise.then(
-            (value) => (mine === seq.current ? { value } : null),
+            (value) => (current() ? { value } : null),
             (error) => {
-                if (mine === seq.current) throw error;
+                if (current()) throw error;
                 return null;
             }
         );
+    }
+    latest.dropAll = () => {
+        state.current.gen++;
     };
+    return latest;
 }

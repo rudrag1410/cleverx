@@ -32,11 +32,21 @@ function ago(at, now) {
     return m === 1 ? "1 minute ago" : m + " minutes ago";
 }
 
+function sum(counts) {
+    return Object.values(counts).reduce((a, b) => a + b, 0);
+}
+
 // One study: quota, counts, filter tabs and the responses. It is mounted once
 // per study (key={studyId}), so nothing from another study can show here.
 export default function StudyPage({ studyId, status, onStatus, onChanged }) {
-    // The last answer from the server, with the filter it was asked for.
-    const [result, setResult] = useState(null);
+    // Answers from the server for this study, by what was asked:
+    // { all: { data, at }, completed: { data, at }, ... }.
+    //
+    // When the "all" answer holds every response (the study has no more than
+    // the API returns in one call), each tab is that answer filtered here, so
+    // changing tabs asks the server nothing. Only bigger studies ask per
+    // status; those answers are kept too, so going back to a tab is instant.
+    const [cache, setCache] = useState({});
     const [error, setError] = useState("");
     const [retry, setRetry] = useState(0);
     const [rejecting, setRejecting] = useState(null);
@@ -59,17 +69,29 @@ export default function StudyPage({ studyId, status, onStatus, onChanged }) {
         resize.current.observe(el);
     }, []);
 
-    function load() {
-        latest(api.responses(studyId, status))
+    const all = cache.all;
+    const allHasEveryRow = all && all.data.responses.length >= sum(all.data.counts);
+    // What to ask the server for: everything, unless we know it does not fit.
+    const fetchKey = all && !allHasEveryRow ? status || "all" : "all";
+    // An answer marked old by a rejection (at: 0) is not shown: it could
+    // disagree with the counts. The tab shows "Loading" until it is asked again.
+    const entry = cache[fetchKey] && cache[fetchKey].at ? cache[fetchKey] : null;
+
+    function load(key) {
+        latest(api.responses(studyId, key === "all" ? null : key), key)
             .then((r) => {
                 if (!r) return;
-                setResult({ status, data: r.value, at: Date.now() });
+                setCache((c) => ({ ...c, [key]: { data: r.value, at: Date.now() } }));
                 setError("");
             })
             .catch((e) => setError(e.message));
     }
 
-    usePoll(load, REFRESH_MS, [studyId, status, retry]);
+    // Changing tabs only restarts the refresh when it changes what is asked
+    // (big studies). Cached data still fresh is shown, and asked for again
+    // when it is REFRESH_MS old.
+    const firstDelay = entry ? Math.max(0, REFRESH_MS - (Date.now() - entry.at)) : 0;
+    usePoll(() => load(fetchKey), REFRESH_MS, [studyId, fetchKey, retry], firstDelay);
 
     useEffect(() => {
         const t = setInterval(() => setNow(Date.now()), 5000);
@@ -80,19 +102,26 @@ export default function StudyPage({ studyId, status, onStatus, onChanged }) {
         // Show what the server answered right away, then ask again for the
         // rest. load() also drops any refresh that was already on its way, so
         // an older answer cannot put the row back.
-        setResult((cur) => {
-            if (!cur) return cur;
-            const before = cur.data.responses.find((r) => r._id === response._id);
-            const counts = { ...cur.data.counts };
-            if (before && before.status === "completed") {
-                counts.completed--;
-                counts.rejected++;
-            }
-            const responses = cur.data.responses.map((r) => (r._id === response._id ? { ...r, ...response } : r));
-            return { ...cur, data: { ...cur.data, counts, responses } };
+        // Every cached answer gets the change; per-status answers of a big
+        // study are marked old (at: 0) so a tab not shown is asked again.
+        setCache((c) => {
+            const next = {};
+            Object.keys(c).forEach((key) => {
+                const { data, at } = c[key];
+                const before = data.responses.find((r) => r._id === response._id);
+                const counts = { ...data.counts };
+                if (!before || before.status === "completed") {
+                    counts.completed--;
+                    counts.rejected++;
+                }
+                const responses = data.responses.map((r) => (r._id === response._id ? { ...r, ...response } : r));
+                next[key] = { data: { ...data, counts, responses }, at: key === fetchKey ? at : 0 };
+            });
+            return next;
         });
         setRejecting(null);
-        load();
+        latest.dropAll(); // answers asked before the rejection must not land
+        load(fetchKey);
         onChanged();
         // The row's Reject button is gone: keep keyboard focus on the page.
         setTimeout(() => heading.current && heading.current.focus());
@@ -106,7 +135,9 @@ export default function StudyPage({ studyId, status, onStatus, onChanged }) {
         });
     }
 
-    if (!result) {
+    // The newest answer of any kind says what the study and its counts are.
+    const newest = Object.values(cache).reduce((a, b) => (!a || b.at > a.at ? b : a), null);
+    if (!newest) {
         if (error) {
             return (
                 <div className="state">
@@ -124,18 +155,18 @@ export default function StudyPage({ studyId, status, onStatus, onChanged }) {
         return <p className="state">Loading responses…</p>;
     }
 
-    const { study, counts } = result.data;
-    const total = Object.values(counts).reduce((a, b) => a + b, 0);
+    const { study, counts } = newest.data;
+    const total = sum(counts);
     const completes = counts.completed;
     const over = completes - study.quota;
-    const showingFilter = result.status === status;
-    const rows = showingFilter ? result.data.responses : [];
+    const showingFilter = !!entry;
+    const rows = !entry ? [] : fetchKey === "all" && status ? entry.data.responses.filter((r) => r.status === status) : entry.data.responses;
     const shownTotal = status ? counts[status] : total;
     // What the server last said about the response in the dialog. If a refresh
     // since the dialog opened no longer lists it as completed, someone else
     // changed it.
-    const live = rejecting && result.data.responses.find((r) => r._id === rejecting._id);
-    const rejectingStatus = !rejecting ? null : live ? live.status : result.at > rejecting.openedAt ? "changed" : "completed";
+    const live = rejecting && entry && entry.data.responses.find((r) => r._id === rejecting._id);
+    const rejectingStatus = !rejecting ? null : live ? live.status : entry && entry.at > rejecting.openedAt ? "changed" : "completed";
 
     const first = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN);
     const last = Math.min(rows.length, Math.ceil((scrollTop + viewportHeight) / ROW_HEIGHT) + OVERSCAN);
@@ -167,7 +198,7 @@ export default function StudyPage({ studyId, status, onStatus, onChanged }) {
                 </h2>
                 <span className={"badge " + study.status}>{study.status}</span>
                 <span className="updated">
-                    {error ? <span className="error">Could not refresh · </span> : null}Updated {ago(result.at, now)}
+                    {error ? <span className="error">Could not refresh · </span> : null}Updated {ago(newest.at, now)}
                 </span>
             </div>
             <div className="quota">
@@ -204,7 +235,20 @@ export default function StudyPage({ studyId, status, onStatus, onChanged }) {
             </div>
 
             {!showingFilter ? (
-                <p className="state">Loading responses…</p>
+                error ? (
+                    <div className="state">
+                        <div className="alert" role="alert">
+                            Could not load these responses.
+                        </div>
+                        <div>
+                            <button className="plain" onClick={() => setRetry((n) => n + 1)}>
+                                Try again
+                            </button>
+                        </div>
+                    </div>
+                ) : (
+                    <p className="state">Loading responses…</p>
+                )
             ) : rows.length === 0 ? (
                 <p className="state">{status ? "No " + FILTERS.find((f) => f.key === status).label.toLowerCase() + " responses." : "No responses yet."}</p>
             ) : (
