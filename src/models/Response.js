@@ -9,7 +9,7 @@ var ResponseSchema = new mongoose.Schema(
         participant: { type: mongoose.Schema.Types.ObjectId, ref: "Participant", required: true },
         status: {
             type: String,
-            enum: ["invited", "started", "completed", "screened_out"],
+            enum: ["invited", "started", "completed", "screened_out", "rejected"],
             default: "invited"
         },
         invitedAt: Date,
@@ -18,7 +18,11 @@ var ResponseSchema = new mongoose.Schema(
         // Set when the response completes.
         payoutCents: { type: Number, default: 0 },
         chargeCents: { type: Number, default: 0 },
-        lastEventId: String
+        lastEventId: String,
+        // Set when the researcher rejects a completed response. payoutCents and
+        // chargeCents keep what was paid; the reversal is in the ledger.
+        rejectionReason: String,
+        rejectedAt: Date
     },
     { timestamps: true }
 );

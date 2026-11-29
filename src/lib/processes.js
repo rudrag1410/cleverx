@@ -84,7 +84,8 @@ async function completeInSession(studyId, responseId, payout, charge, eventId, s
     if (!response) {
         var current = await Response.findById(responseId).session(session);
         if (current && current.status === "completed") return { accepted: true, duplicate: true, responseId: String(responseId) };
-        return { accepted: false, reason: current && current.status === "screened_out" ? "screenedout" : "notinvited" };
+        var reasons = { screened_out: "screenedout", rejected: "rejected" };
+        return { accepted: false, reason: (current && reasons[current.status]) || "notinvited" };
     }
 
     var study = await Study.findOneAndUpdate(
@@ -109,6 +110,65 @@ async function completeInSession(studyId, responseId, payout, charge, eventId, s
         payoutCents: payout,
         studyStatus: study.status
     };
+}
+
+// Rejects a completed response: takes the payout back from the participant,
+// refunds the researcher's charge, frees the slot and reopens the study if it
+// had closed itself on its quota. One transaction, conditional on the response
+// still being completed, so a double click or a retry moves the money once.
+//
+// The wallet may go below zero when the participant has already cashed out;
+// the ledger then says exactly what they owe.
+//
+// Returns the rejected response, or null when it is not a completed response
+// of this study. Rejecting an already rejected response returns it unchanged.
+async function rejectResponse(studyId, responseId, reason) {
+    var session = await mongoose.startSession();
+    try {
+        var result;
+        await session.withTransaction(async function () {
+            result = await rejectInSession(studyId, responseId, reason, session);
+        });
+        return result;
+    } finally {
+        await session.endSession();
+    }
+}
+
+async function rejectInSession(studyId, responseId, reason, session) {
+    var now = new Date();
+    var response = await Response.findOneAndUpdate(
+        { _id: responseId, study: studyId, status: "completed" },
+        { $set: { status: "rejected", rejectionReason: reason, rejectedAt: now } },
+        { new: true, session: session }
+    );
+    if (!response) {
+        var current = await Response.findOne({ _id: responseId, study: studyId }).session(session);
+        return current && current.status === "rejected" ? current : null;
+    }
+
+    var study = await Study.findOneAndUpdate({ _id: studyId }, { $inc: { completedCount: -1 } }, { new: true, session: session });
+    if (study.status === "closed" && study.closedBy === "quota" && study.completedCount < study.quota) {
+        study = await Study.findOneAndUpdate(
+            { _id: studyId },
+            { $set: { status: "live", closedBy: null, closedAt: null } },
+            { new: true, session: session }
+        );
+    }
+
+    var note = "Rejected: " + study.title;
+    var participant = await Participant.findOneAndUpdate({ _id: response.participant }, { $inc: { walletCents: -response.payoutCents } }, { session: session });
+    if (!participant) throw new Error("rejectResponse: participant missing " + response.participant);
+    var researcher = await Researcher.findOneAndUpdate({ _id: study.owner }, { $inc: { balanceCents: response.chargeCents } }, { session: session });
+    if (!researcher) throw new Error("rejectResponse: researcher missing " + study.owner);
+    await LedgerEntry.create(
+        [
+            { participant: participant._id, kind: "payout_reversal", amountCents: -response.payoutCents, study: study._id, response: response._id, note: note },
+            { researcher: researcher._id, kind: "refund", amountCents: response.chargeCents, study: study._id, response: response._id, note: note }
+        ],
+        { session: session, ordered: true }
+    );
+    return response;
 }
 
 // ---------------------------------------------------------------------------
@@ -170,6 +230,7 @@ module.exports = {
     payParticipant: payParticipant,
     chargeResearcher: chargeResearcher,
     completeResponse: completeResponse,
+    rejectResponse: rejectResponse,
     closeExpiredStudies: closeExpiredStudies,
     sendReminders: sendReminders,
     startCrons: startCrons

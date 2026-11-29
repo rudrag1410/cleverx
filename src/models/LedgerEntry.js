@@ -9,7 +9,7 @@ var LedgerEntrySchema = new mongoose.Schema(
     {
         participant: { type: mongoose.Schema.Types.ObjectId, ref: "Participant", default: null, index: true },
         researcher: { type: mongoose.Schema.Types.ObjectId, ref: "Researcher", default: null, index: true },
-        kind: { type: String, enum: ["payout", "cashout", "charge", "topup"], required: true },
+        kind: { type: String, enum: ["payout", "cashout", "charge", "topup", "payout_reversal", "refund"], required: true },
         amountCents: { type: Number, required: true },
         study: { type: mongoose.Schema.Types.ObjectId, ref: "Study", default: null },
         response: { type: mongoose.Schema.Types.ObjectId, ref: "Response", default: null },

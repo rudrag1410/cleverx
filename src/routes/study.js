@@ -20,7 +20,7 @@ var Response = models.Response;
 var Participant = models.Participant;
 var Researcher = models.Researcher;
 
-var RESPONSE_STATUSES = ["invited", "started", "completed", "screened_out"];
+var RESPONSE_STATUSES = ["invited", "started", "completed", "screened_out", "rejected"];
 var MAX_INVITES_PER_CALL = 500;
 var MAX_RESPONSES_PER_PAGE = 500;
 
@@ -413,6 +413,13 @@ module.exports = function (app) {
                 .sort({ updatedAt: -1 })
                 .limit(MAX_RESPONSES_PER_PAGE)
                 .populate("participant");
+            // Counts for every status, so the dashboard is right even when a
+            // study has more responses than one page holds.
+            var counts = {};
+            RESPONSE_STATUSES.forEach(function (st) { counts[st] = 0; });
+            (await Response.aggregate([{ $match: { study: study._id } }, { $group: { _id: "$status", n: { $sum: 1 } } }])).forEach(function (c) {
+                counts[c._id] = c.n;
+            });
 
             return {
                 study: {
@@ -423,6 +430,7 @@ module.exports = function (app) {
                     completedCount: study.completedCount,
                     incentiveCents: study.incentiveCents
                 },
+                counts: counts,
                 responses: responses.map(function (r) {
                     var p = r.participant || {};
                     return {
@@ -432,6 +440,8 @@ module.exports = function (app) {
                         startedAt: r.startedAt || null,
                         completedAt: r.completedAt || null,
                         payoutCents: r.payoutCents,
+                        rejectionReason: r.rejectionReason || null,
+                        rejectedAt: r.rejectedAt || null,
                         participant: {
                             _id: p._id ? String(p._id) : null,
                             name: p.name || "",
@@ -440,6 +450,33 @@ module.exports = function (app) {
                         }
                     };
                 })
+            };
+        })
+    );
+
+    // Body: { reason }. Calling it again for a rejected response answers with
+    // that response and moves no money.
+    app.post(
+        "/api/studies/:id/responses/:responseId/reject",
+        auth.researcher,
+        handler(async function (req) {
+            var study = await loadOwnStudy(req);
+            if (!isId(req.params.responseId)) throw fail("notfound", 404);
+            var reason = typeof (req.body || {}).reason === "string" ? req.body.reason.trim() : "";
+            if (reason.length < 1 || reason.length > 500) throw fail("invalidreason");
+
+            var response = await processes.rejectResponse(study._id, req.params.responseId, reason);
+            if (!response) {
+                var exists = await Response.exists({ _id: req.params.responseId, study: study._id });
+                throw exists ? fail("notcompleted") : fail("notfound", 404);
+            }
+            return {
+                response: {
+                    _id: String(response._id),
+                    status: response.status,
+                    rejectionReason: response.rejectionReason,
+                    rejectedAt: response.rejectedAt
+                }
             };
         })
     );
@@ -515,6 +552,8 @@ module.exports = function (app) {
                 return { accepted: true, duplicate: true, responseId: String(response._id) };
             }
             if (response.status === "screened_out") return { accepted: false, reason: "screenedout" };
+            // A rejected participant cannot complete the same study again.
+            if (response.status === "rejected") return { accepted: false, reason: "rejected" };
 
             var participant = await Participant.findById(response.participant);
             var verdict = await fraud.check(participant);
