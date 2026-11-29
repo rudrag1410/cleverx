@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import  { useState, useEffect, useRef } from "react";
 import { api } from "./api.js";
 import { usePoll, useLatest, REFRESH_MS } from "./usePoll.js";
 import StudyList from "./StudyList.jsx";
@@ -32,6 +32,9 @@ function writeUrl(nav, replace) {
 
 export default function App() {
     const [nav, setNav] = useState(readUrl);
+    // go() is called from timers (the search debounce) as well as clicks, so it
+    // must build on the latest location, not the one its render saw.
+    const navRef = useRef(nav);
     const [me, setMe] = useState(null);
     const [list, setList] = useState(null);
     const [listError, setListError] = useState("");
@@ -39,13 +42,17 @@ export default function App() {
     const latestList = useLatest();
 
     useEffect(() => {
-        const onPop = () => setNav(readUrl());
+        const onPop = () => {
+            navRef.current = readUrl();
+            setNav(navRef.current);
+        };
         window.addEventListener("popstate", onPop);
         return () => window.removeEventListener("popstate", onPop);
     }, []);
 
     function go(patch, replace) {
-        const next = { ...nav, ...patch };
+        const next = { ...navRef.current, ...patch };
+        navRef.current = next;
         writeUrl(next, replace);
         setNav(next);
     }

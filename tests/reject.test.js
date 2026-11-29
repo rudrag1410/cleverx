@@ -53,6 +53,8 @@ describe("reject a completed response", function () {
         var page = (await h.as(app, s.owner).get("/api/studies/" + s.study._id + "/responses")).body.data;
         expect(page.counts).toMatchObject({ completed: 0, rejected: 1 });
         expect(page.responses[0]).toMatchObject({ status: "rejected", rejectionReason: "Speeder" });
+        var csv = (await h.as(app, s.owner).get("/api/studies/" + s.study._id + "/export.csv")).text;
+        expect(csv.split("\n")[1]).toMatch(/,rejected,.*,0\.00$/);
         var stats = (await h.as(app, s.owner).get("/api/studies/" + s.study._id + "/stats")).body.data;
         expect(stats).toMatchObject({ completedCount: 0, completed: 0, rejected: 1 });
     });
@@ -103,9 +105,14 @@ describe("reject a completed response", function () {
         expect(p.walletCents).toBe(await ledgerSum("participant", s.p._id));
     });
 
-    test("a rejected participant cannot complete the study again", async function () {
+    test("a rejected participant cannot start or complete the study again", async function () {
         var s = await setup();
         await h.as(app, s.owner).post(s.url, { reason: "Speeder" });
+        var start = await require("supertest")(app)
+            .post("/api/hooks/survey-start")
+            .set("x-hook-secret", process.env.HOOK_SECRET)
+            .send({ studyId: String(s.study._id), participantId: String(s.p._id) });
+        expect(start.body.data).toEqual({ accepted: false, reason: "rejected" });
         expect((await h.complete(app, s.study, s.p, "evt-again")).body.data).toEqual({ accepted: false, reason: "rejected" });
         expect(await h.models.LedgerEntry.countDocuments({ kind: "payout" })).toBe(1);
     });

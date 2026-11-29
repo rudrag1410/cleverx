@@ -544,7 +544,8 @@ module.exports = function (app) {
                         csvCell(r.status),
                         csvCell(r.invitedAt ? r.invitedAt.toISOString() : ""),
                         csvCell(r.completedAt ? r.completedAt.toISOString() : ""),
-                        csvCell((r.payoutCents / 100).toFixed(2))
+                        // A rejected response's payout was taken back.
+                        csvCell(((r.status === "rejected" ? 0 : r.payoutCents) / 100).toFixed(2))
                     ].join(",")
                 );
             }
@@ -571,6 +572,8 @@ module.exports = function (app) {
             if (!isId(b.studyId) || !isId(b.participantId)) throw fail("invalidinput");
             var response = await Response.findOne({ study: b.studyId, participant: b.participantId });
             if (!response) return { accepted: false, reason: "notinvited" };
+            // Do not send a rejected participant through the survey again.
+            if (response.status === "rejected") return { accepted: false, reason: "rejected" };
             await Response.updateOne({ _id: response._id, status: "invited" }, { $set: { status: "started", startedAt: new Date() } });
             return { accepted: true, responseId: String(response._id) };
         })
@@ -587,14 +590,15 @@ module.exports = function (app) {
 
             var study = await Study.findById(b.studyId);
             if (!study) throw fail("notfound", 404);
-            if (study.status !== "live") return { accepted: false, reason: "studynotlive" };
 
             var response = await Response.findOne({ study: study._id, participant: b.participantId });
-            if (!response) return { accepted: false, reason: "notinvited" };
-            if (response.status === "completed") {
-                // retry from the survey tool
+            if (response && response.status === "completed") {
+                // A retry from the survey tool. Checked before the study's
+                // status: the completion that filled the quota closed it.
                 return { accepted: true, duplicate: true, responseId: String(response._id) };
             }
+            if (study.status !== "live") return { accepted: false, reason: "studynotlive" };
+            if (!response) return { accepted: false, reason: "notinvited" };
             if (response.status === "screened_out") return { accepted: false, reason: "screenedout" };
             // A rejected participant cannot complete the same study again.
             if (response.status === "rejected") return { accepted: false, reason: "rejected" };

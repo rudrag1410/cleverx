@@ -89,3 +89,17 @@ describe("survey-complete hook", function () {
         expect((await h.complete(app, study, p)).body.data).toEqual({ accepted: false, reason: "studynotlive" });
     });
 });
+
+describe("survey hooks after the quota closes the study", function () {
+    test("a retry of the completion that filled the quota is still answered as a duplicate", async function () {
+        var owner = await h.makeResearcher();
+        var study = await h.makeLiveStudy(owner, { quota: 1 });
+        var p = await h.makeParticipant();
+        await h.invite(study, p);
+        expect((await h.complete(app, study, p, "evt-last")).body.data).toMatchObject({ accepted: true, studyStatus: "closed" });
+
+        var retry = await h.complete(app, study, p, "evt-last");
+        expect(retry.body.data).toMatchObject({ accepted: true, duplicate: true });
+        expect(await h.models.LedgerEntry.countDocuments({ kind: "payout" })).toBe(1);
+    });
+});
