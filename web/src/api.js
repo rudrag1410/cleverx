@@ -14,6 +14,7 @@ async function call(method, url, body) {
 
 export const api = {
     me: () => call("GET", "/api/me"),
-    studies: () => call("GET", "/api/studies"),
-    responses: (studyId) => call("GET", "/api/studies/" + studyId + "/responses")
+    studies: (q, page, pageSize) => call("GET", "/api/studies?" + new URLSearchParams({ q, page, pageSize })),
+    responses: (studyId, status) => call("GET", "/api/studies/" + studyId + "/responses" + (status ? "?status=" + status : "")),
+    reject: (studyId, responseId, reason) => call("POST", "/api/studies/" + studyId + "/responses/" + responseId + "/reject", { reason })
 };
